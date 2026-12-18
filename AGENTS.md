@@ -28,3 +28,12 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- Cost and recommendation logic is deterministic code in `src/lib/engine/`; never call an LLM there. Why: the brief tests keeping AI out of the math.
+- The LLM is used only for plain-English intake (`src/lib/intake/`), and its output is validated with zod before use. Why: model output is untrusted input.
+- Prices live only in `src/lib/pricing/catalog.ts`; any change must update `PRICING_SOURCES.md` with URL and date. Why: every price must be traceable.
+- Report, lead and counter tables are reached only through server code with the admin client; lead data is never returned by the public report loader. Why: emails must not leak into shared pages.
+- Every server entry point that costs money or writes data checks `allow()` from `src/lib/guard.server.ts`. Why: abuse protection is a stated requirement.
+- Engine or intake-schema changes need a test in `src/test/`, listed in `TESTS.md`. Why: reviewers run the tests.
