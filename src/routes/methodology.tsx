@@ -5,6 +5,7 @@ import {
   METERLINE_DISCOUNT,
   MIN_SWITCH_SAVING,
   ROUTE_SHARE,
+  SCENARIO_PARAMS,
   WARM_CACHE_REQUESTS,
 } from "@/lib/engine/assumptions";
 import { num, perMillion } from "@/lib/format";
@@ -145,9 +146,29 @@ function Methodology() {
         </div>
       </section>
 
+      <section className="mt-12" aria-labelledby="range">
+        <h2 id="range" className="text-2xl font-bold">
+          3. Savings range and what-ifs
+        </h2>
+        <p className="mt-3 text-muted-foreground">
+          Two inputs are forecasts, not prices: how often a new prompt cache is hit and how much
+          traffic a router can hand to a smaller model. Each report reruns the same engine with a
+          conservative set ({pctText(SCENARIO_PARAMS.conservative.cacheHitRate)} cache hits, half
+          the routing share) and an optimistic set (
+          {pctText(SCENARIO_PARAMS.optimistic.cacheHitRate)} cache hits,{" "}
+          {pctText(SCENARIO_PARAMS.optimistic.routeShareScale - 1)} more routing). These are stated
+          scenarios, not statistical confidence bounds. A cache you already run is never re-priced.
+        </p>
+        <p className="mt-3 text-muted-foreground">
+          The "What if?" panel on a report changes your inputs (traffic, quality bar, share that can
+          wait, repeated prompt share) and runs the identical engine in your browser. Effort levels
+          in the action list are fixed rules of thumb per lever, not measurements.
+        </p>
+      </section>
+
       <section className="mt-12" aria-labelledby="prices">
         <h2 id="prices" className="text-2xl font-bold">
-          3. Prices
+          4. Prices
         </h2>
         <p className="mt-3 text-muted-foreground">
           USD per 1M tokens, standard tier, checked {PRICES_CHECKED_ON}. DeepSeek rates are a

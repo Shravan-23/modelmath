@@ -17,6 +17,22 @@ Run everything: `bun run test` (Vitest). CI runs lint, type-check and tests on e
 | does not invent savings for an already-efficient setup | Verdict "efficient", savings exactly 0, no switch |
 | shows Meterline as a flat 20% on top of the optimised spend | Meterline is outside the lever total; annual is 12x monthly |
 
+## `src/test/standout.test.ts` — what-ifs, savings range, action plan, explanations (11 tests)
+
+| Test | Covers |
+| --- | --- |
+| changes nothing when no control is moved | A neutral what-if returns the workload unchanged |
+| doubling traffic doubles today's spend exactly | Traffic multiplier is applied to requests only |
+| forcing frontier quality keeps every line on a frontier model with no routing | Quality override reaches the engine; savings shrink |
+| keeps out-of-range controls inside the limits the form accepts | Adjusted workload still passes the workload schema |
+| orders conservative <= expected <= optimistic | Range holds on every sample workload |
+| moves when the saving depends on caching or routing forecasts | Scenarios change the result where they should |
+| does not move when the saving is batch pricing only | Scenarios leave price-only savings alone |
+| never re-prices a cache the user already runs | Existing caching is a fact, not a forecast |
+| lists every lever that saves money, biggest first, adding up to the total | Action plan is ordered and sums to total savings |
+| has no actions for an already-efficient setup | No invented to-dos |
+| separates arithmetic from assumptions and links the price source | Explanation content and https source links |
+
 ## `src/test/intake-schema.test.ts` — validating LLM output (5 tests)
 
 | Test | Covers |

@@ -2,7 +2,7 @@ import { getRequest, getRequestHeader } from "@tanstack/react-start/server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { analyseWorkload, type ReportResult } from "./engine/engine";
 import { allow, clientKey } from "./guard.server";
-import type { Workload } from "./workload";
+import { workloadSchema, type Workload } from "./workload";
 
 const ID_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789";
 
@@ -37,6 +37,8 @@ export interface PublicReport {
   id: string;
   createdAt: string;
   result: ReportResult;
+  /** What the visitor entered; null if an old row no longer matches the schema. */
+  workload: Workload | null;
   origin: string;
 }
 
@@ -52,23 +54,34 @@ function requestOrigin(): string {
 
 export async function loadReportResult(
   id: string,
-): Promise<{ result: ReportResult; createdAt: string } | null> {
+): Promise<{ result: ReportResult; workload: Workload | null; createdAt: string } | null> {
   if (!/^[a-z0-9]{6,20}$/.test(id)) return null;
   const { data, error } = await supabaseAdmin
     .from("reports")
-    .select("result, created_at")
+    .select("result, workload, created_at")
     .eq("id", id)
     .maybeSingle();
   if (error) throw new Error("Report lookup failed");
   if (!data) return null;
-  return { result: data.result as unknown as ReportResult, createdAt: data.created_at };
+  const workload = workloadSchema.safeParse(data.workload);
+  return {
+    result: data.result as unknown as ReportResult,
+    workload: workload.success ? workload.data : null,
+    createdAt: data.created_at,
+  };
 }
 
 /** Public view of a report: models, volumes and savings only. Leads are never joined in. */
 export async function getPublicReport(id: string): Promise<PublicReport | null> {
   const row = await loadReportResult(id);
   if (!row) return null;
-  return { id, createdAt: row.createdAt, result: row.result, origin: requestOrigin() };
+  return {
+    id,
+    createdAt: row.createdAt,
+    result: row.result,
+    workload: row.workload,
+    origin: requestOrigin(),
+  };
 }
 
 export interface LeadInput {

@@ -1,6 +1,9 @@
 import { ArrowRight } from "lucide-react";
 import type { LineResult } from "@/lib/engine/engine";
+import { explainLine } from "@/lib/engine/explain";
 import { compact, perMillion, usd } from "@/lib/format";
+import type { WorkloadLine } from "@/lib/workload";
+import { Why } from "./why";
 
 const CHIPS = [
   { key: "downgrade", label: "Downgrade", dot: "bg-lever-downgrade" },
@@ -9,7 +12,16 @@ const CHIPS = [
   { key: "batch", label: "Batch", dot: "bg-lever-batch" },
 ] as const;
 
-export function LineCard({ line, index }: { line: LineResult; index: number }) {
+export function LineCard({
+  line,
+  index,
+  entered,
+}: {
+  line: LineResult;
+  index: number;
+  /** The visitor's own inputs for this line, when the report still has them. */
+  entered?: WorkloadLine | undefined;
+}) {
   const hasSavings = line.savings >= 0.005;
   return (
     <article className="rounded-2xl border bg-card p-5 sm:p-6">
@@ -68,6 +80,8 @@ export function LineCard({ line, index }: { line: LineResult; index: number }) {
           ))}
         </ul>
       )}
+
+      {entered && <Why explanation={explainLine(entered, line)} />}
 
       <div className="mt-6">
         <h4 className="text-sm font-semibold">Top options for this line</h4>

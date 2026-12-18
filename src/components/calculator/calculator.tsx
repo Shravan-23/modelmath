@@ -5,6 +5,7 @@ import { ArrowRight, Loader2, Plus, Sparkles } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { parseWorkloadText } from "@/lib/intake.functions";
 import { createReportFn } from "@/lib/reports.functions";
+import { SAMPLES } from "@/lib/samples";
 import { LIMITS, newLine, workloadSchema, type WorkloadLine } from "@/lib/workload";
 import { LineEditor } from "./line-editor";
 
@@ -192,6 +193,28 @@ export function Calculator() {
           <h3 id={`${uid}-review`} className="text-lg font-semibold">
             Review your workload
           </h3>
+        </div>
+        <div className="rounded-xl border border-dashed p-3 sm:p-4">
+          <p className="text-sm text-muted-foreground">
+            No numbers to hand? Load a sample workload (made-up figures) and edit from there.
+          </p>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            {SAMPLES.map((sample) => (
+              <button
+                key={sample.id}
+                type="button"
+                onClick={() => {
+                  setLines(sample.lines.map((l) => newLine(freshId(), l)));
+                  setFormError(null);
+                  setNotice(null);
+                }}
+                className="rounded-lg border bg-card px-3 py-2 text-left transition-colors hover:border-primary"
+              >
+                <span className="block text-sm font-medium">Sample: {sample.name}</span>
+                <span className="block text-xs text-muted-foreground">{sample.blurb}</span>
+              </button>
+            ))}
+          </div>
         </div>
         {lines.map((line, i) => (
           <LineEditor

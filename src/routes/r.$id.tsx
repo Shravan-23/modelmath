@@ -1,11 +1,18 @@
 import { queryOptions, useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, type ErrorComponentProps } from "@tanstack/react-router";
+import { ActionPlan } from "@/components/report/action-plan";
+import { DownloadSummary } from "@/components/report/download-summary";
 import { LeadForm } from "@/components/report/lead-form";
 import { LineCard } from "@/components/report/line-card";
+import { SavingsRange } from "@/components/report/savings-range";
 import { ShareBar } from "@/components/report/share-bar";
 import { Waterfall } from "@/components/report/waterfall";
+import { WhatIf } from "@/components/report/what-if";
+import { buildActionPlan } from "@/lib/engine/actions";
 import { METERLINE_DISCOUNT } from "@/lib/engine/assumptions";
+import { savingsRange } from "@/lib/engine/engine";
 import { usd, usdShort } from "@/lib/format";
+import { reportMarkdown } from "@/lib/report-markdown";
 import { getReportFn } from "@/lib/reports.functions";
 
 const reportQuery = (id: string) =>
@@ -83,11 +90,16 @@ export const Route = createFileRoute("/r/$id")({
 function ReportPage() {
   const { id } = Route.useParams();
   const { data } = useSuspenseQuery(reportQuery(id));
-  const { result, origin } = data;
+  const { result, origin, workload } = data;
   const { totals, verdict } = result;
   const url = `${origin}/r/${id}`;
   const pct = Math.round(totals.savingsPct * 100);
   const efficient = verdict === "efficient";
+
+  // Reports saved before ranges existed get theirs worked out from the stored inputs.
+  const range = result.range ?? (workload ? savingsRange(workload, totals.monthlySavings) : null);
+  const actions = buildActionPlan(workload, result);
+  const markdown = reportMarkdown({ url, createdAt: data.createdAt, result, range, actions });
 
   const shareText = efficient
     ? `ModelMath checked our LLM API setup and found nothing worth trimming.`
@@ -127,7 +139,10 @@ function ReportPage() {
         </dl>
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
-          <ShareBar url={url} text={shareText} />
+          <div className="flex flex-wrap items-center gap-2">
+            <ShareBar url={url} text={shareText} />
+            <DownloadSummary markdown={markdown} filename={`modelmath-report-${id}.md`} />
+          </div>
           <Link
             to="/"
             hash="calculator"
@@ -146,6 +161,13 @@ function ReportPage() {
             , which is not worth a migration. Your model choice and pricing levers already fit this
             workload.
           </p>
+        )}
+
+        {!efficient && (
+          <div className="mt-8 space-y-4">
+            <ActionPlan actions={actions} />
+            {range && <SavingsRange expected={totals.monthlySavings} range={range} />}
+          </div>
         )}
 
         {verdict === "high" && (
@@ -172,12 +194,23 @@ function ReportPage() {
           </div>
         )}
 
+        {workload && (
+          <div className="mt-8">
+            <WhatIf key={id} workload={workload} baseline={result} />
+          </div>
+        )}
+
         <section className="mt-8 space-y-4" aria-labelledby="lines">
           <h2 id="lines" className="text-2xl font-bold">
             Line by line
           </h2>
           {result.lines.map((line, i) => (
-            <LineCard key={line.id} line={line} index={i} />
+            <LineCard
+              key={line.id}
+              line={line}
+              index={i}
+              entered={workload?.lines.find((l) => l.id === line.id)}
+            />
           ))}
         </section>
 

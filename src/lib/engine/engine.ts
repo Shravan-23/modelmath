@@ -17,19 +17,23 @@ import {
 } from "../pricing/catalog";
 import { QUALITY_LABEL, TASK_LABEL, type Workload, type WorkloadLine } from "../workload";
 import {
-  CACHE_HIT_RATE,
   HIGH_SAVINGS_USD,
   LOW_SAVINGS_USD,
+  MAX_ROUTE_SHARE,
   MAX_TIER,
   METERLINE_DISCOUNT,
   MIN_ROUTE_SAVING,
   MIN_SWITCH_SAVING,
   MIN_SWITCH_USD,
   ROUTE_SHARE,
+  SCENARIO_PARAMS,
   WARM_CACHE_REQUESTS,
+  type EngineParams,
 } from "./assumptions";
 
-export const ENGINE_VERSION = 1;
+export const ENGINE_VERSION = 2;
+
+const EXPECTED: EngineParams = SCENARIO_PARAMS.expected;
 
 export interface Scenario {
   mainId: string;
@@ -87,6 +91,12 @@ export interface LineResult {
 
 export type Verdict = "high" | "moderate" | "efficient";
 
+/** Monthly savings if caching and routing do worse or better than we expect. */
+export interface SavingsRange {
+  conservative: number;
+  optimistic: number;
+}
+
 export interface ReportResult {
   version: number;
   lines: LineResult[];
@@ -100,12 +110,26 @@ export interface ReportResult {
     meterlineExtraMonthly: number;
   };
   verdict: Verdict;
+  /** Absent on reports saved by engine version 1. */
+  range?: SavingsRange;
 }
 
 const M = 1_000_000;
 
-export function cacheHitRate(requestsPerMonth: number): number {
-  return CACHE_HIT_RATE * Math.min(1, requestsPerMonth / WARM_CACHE_REQUESTS);
+export function cacheHitRate(requestsPerMonth: number, steadyRate = EXPECTED.cacheHitRate): number {
+  return steadyRate * Math.min(1, requestsPerMonth / WARM_CACHE_REQUESTS);
+}
+
+export function routeShareFor(line: WorkloadLine, params: EngineParams = EXPECTED): number {
+  return Math.min(MAX_ROUTE_SHARE, ROUTE_SHARE[line.task] * params.routeShareScale);
+}
+
+/**
+ * A cache the user already runs is a fact about today, not a guess about a change,
+ * so scenarios never re-price it: only caching we newly recommend moves with them.
+ */
+function steadyCacheRate(line: WorkloadLine, params: EngineParams): number {
+  return line.alreadyCaching ? EXPECTED.cacheHitRate : params.cacheHitRate;
 }
 
 /** Monthly cost of sending `requests` to one model. `lineRequests` drives cache warmth. */
@@ -115,6 +139,7 @@ function modelCost(
   requests: number,
   cache: boolean,
   batch: boolean,
+  params: EngineParams,
 ): number {
   const discount = batch ? model.batchDiscount : 0;
   const batchShare = discount > 0 ? line.batchablePct / 100 : 0;
@@ -130,7 +155,7 @@ function modelCost(
     model.cacheRead !== null &&
     prefixTokens >= PROVIDERS[model.provider].minCacheTokens
   ) {
-    const hit = cacheHitRate(line.requestsPerMonth);
+    const hit = cacheHitRate(line.requestsPerMonth, steadyCacheRate(line, params));
     const prefixRate = hit * model.cacheRead + (1 - hit) * (model.cacheWrite ?? model.input);
     liveInputRate = (1 - prefixShare) * model.input + prefixShare * prefixRate;
   }
@@ -143,14 +168,25 @@ function modelCost(
   return inputCost + outputCost;
 }
 
-export function scenarioCost(line: WorkloadLine, s: Scenario): number {
+export function scenarioCost(
+  line: WorkloadLine,
+  s: Scenario,
+  params: EngineParams = EXPECTED,
+): number {
   const main = getModel(s.mainId);
   if (!main) throw new Error(`Unknown model: ${s.mainId}`);
   const route = s.routeId ? getModel(s.routeId) : undefined;
   const share = route ? s.routeShare : 0;
-  const mainCost = modelCost(main, line, line.requestsPerMonth * (1 - share), s.cache, s.batch);
+  const mainCost = modelCost(
+    main,
+    line,
+    line.requestsPerMonth * (1 - share),
+    s.cache,
+    s.batch,
+    params,
+  );
   const routeCost = route
-    ? modelCost(route, line, line.requestsPerMonth * share, s.cache, s.batch)
+    ? modelCost(route, line, line.requestsPerMonth * share, s.cache, s.batch, params)
     : 0;
   return mainCost + routeCost;
 }
@@ -162,7 +198,8 @@ interface Plan {
 }
 
 /** Best pricing-lever plan for a line if `main` handled it. */
-function planFor(line: WorkloadLine, main: ModelSpec): Plan {
+function planFor(line: WorkloadLine, main: ModelSpec, params: EngineParams): Plan {
+  const share = routeShareFor(line, params);
   let scenario: Scenario = {
     mainId: main.id,
     routeId: null,
@@ -170,7 +207,7 @@ function planFor(line: WorkloadLine, main: ModelSpec): Plan {
     cache: line.alreadyCaching,
     batch: line.alreadyBatching,
   };
-  const afterDowngrade = scenarioCost(line, scenario);
+  const afterDowngrade = scenarioCost(line, scenario, params);
 
   // Routing: only when the user has not pinned the workload to frontier quality.
   let afterRouting = afterDowngrade;
@@ -179,19 +216,19 @@ function planFor(line: WorkloadLine, main: ModelSpec): Plan {
     let best: { cost: number; id: string } | null = null;
     for (const candidate of MODELS) {
       if (candidate.tier <= main.tier || candidate.tier > floor) continue;
-      const trial = { ...scenario, routeId: candidate.id, routeShare: ROUTE_SHARE[line.task] };
-      const cost = scenarioCost(line, trial);
+      const trial = { ...scenario, routeId: candidate.id, routeShare: share };
+      const cost = scenarioCost(line, trial, params);
       if (!best || cost < best.cost) best = { cost, id: candidate.id };
     }
     if (best && best.cost < afterDowngrade * (1 - MIN_ROUTE_SAVING)) {
-      scenario = { ...scenario, routeId: best.id, routeShare: ROUTE_SHARE[line.task] };
+      scenario = { ...scenario, routeId: best.id, routeShare: share };
       afterRouting = best.cost;
     }
   }
 
   let afterCaching = afterRouting;
   if (!scenario.cache && line.cachedPrefixPct > 0) {
-    const cost = scenarioCost(line, { ...scenario, cache: true });
+    const cost = scenarioCost(line, { ...scenario, cache: true }, params);
     if (cost < afterRouting) {
       scenario = { ...scenario, cache: true };
       afterCaching = cost;
@@ -200,7 +237,7 @@ function planFor(line: WorkloadLine, main: ModelSpec): Plan {
 
   let afterBatch = afterCaching;
   if (!scenario.batch && line.batchablePct > 0) {
-    const cost = scenarioCost(line, { ...scenario, batch: true });
+    const cost = scenarioCost(line, { ...scenario, batch: true }, params);
     if (cost < afterCaching) {
       scenario = { ...scenario, batch: true };
       afterBatch = cost;
@@ -214,22 +251,26 @@ function pct(n: number): string {
   return `${Math.round(n * 100)}%`;
 }
 
-export function analyseLine(line: WorkloadLine): LineResult {
+export function analyseLine(line: WorkloadLine, params: EngineParams = EXPECTED): LineResult {
   const current = getModel(line.modelId);
   if (!current) throw new Error(`Unknown model: ${line.modelId}`);
 
-  const currentCost = scenarioCost(line, {
-    mainId: current.id,
-    routeId: null,
-    routeShare: 0,
-    cache: line.alreadyCaching,
-    batch: line.alreadyBatching,
-  });
+  const currentCost = scenarioCost(
+    line,
+    {
+      mainId: current.id,
+      routeId: null,
+      routeShare: 0,
+      cache: line.alreadyCaching,
+      batch: line.alreadyBatching,
+    },
+    params,
+  );
 
   const maxTier = MAX_TIER[line.task][line.quality];
-  const currentPlan = planFor(line, current);
+  const currentPlan = planFor(line, current, params);
   const candidates = MODELS.filter((m) => m.id !== current.id && m.tier <= maxTier)
-    .map((model) => ({ model, plan: planFor(line, model) }))
+    .map((model) => ({ model, plan: planFor(line, model, params) }))
     // A "downgrade" must be cheaper before any other lever is applied.
     .filter((c) => c.plan.steps[0] < currentCost)
     .sort((a, b) => a.plan.steps[3] - b.plan.steps[3]);
@@ -321,8 +362,24 @@ export function analyseLine(line: WorkloadLine): LineResult {
   };
 }
 
+function savingsUnder(workload: Workload, params: EngineParams): number {
+  return workload.lines.reduce((t, line) => t + analyseLine(line, params).savings, 0);
+}
+
+/**
+ * Savings under the conservative and optimistic assumption sets. The expected plan is
+ * always still available, so a pessimistic case can never beat it and an optimistic
+ * case can never do worse: the bounds are clamped around the expected figure.
+ */
+export function savingsRange(workload: Workload, expected: number): SavingsRange {
+  return {
+    conservative: Math.min(expected, savingsUnder(workload, SCENARIO_PARAMS.conservative)),
+    optimistic: Math.max(expected, savingsUnder(workload, SCENARIO_PARAMS.optimistic)),
+  };
+}
+
 export function analyseWorkload(workload: Workload): ReportResult {
-  const lines = workload.lines.map(analyseLine);
+  const lines = workload.lines.map((line) => analyseLine(line));
   const sum = (pick: (l: LineResult) => number) => lines.reduce((t, l) => t + pick(l), 0);
   const current = sum((l) => l.currentCost);
   const optimised = sum((l) => l.optimisedCost);
@@ -354,5 +411,6 @@ export function analyseWorkload(workload: Workload): ReportResult {
       meterlineExtraMonthly: optimised * METERLINE_DISCOUNT,
     },
     verdict,
+    range: savingsRange(workload, monthlySavings),
   };
 }

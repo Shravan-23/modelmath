@@ -39,10 +39,11 @@ The app is a TanStack Start project that builds to a Cloudflare Workers bundle (
 | Path | What |
 | --- | --- |
 | `src/lib/pricing/catalog.ts` | Every model and price (sources in `PRICING_SOURCES.md`) |
-| `src/lib/engine/` | Deterministic cost engine and its stated assumptions |
+| `src/lib/engine/` | Deterministic cost engine, its stated assumptions, what-if adjustments, savings range, action plan and per-line explanations |
 | `src/lib/intake/` | LLM prompt, output schema and validation |
 | `src/lib/guard.server.ts` | Rate limits and the daily LLM spend cap |
 | `src/lib/og/png.server.ts` | Dependency-free Open Graph image renderer |
+| `src/components/report/` | Report sections: action plan, savings range, What if?, waterfall, line cards, summary download |
 | `src/routes/` | Landing page, `/r/$id` report, `/methodology`, OG image route |
 | `src/test/` | Automated tests (see `TESTS.md`) |
 

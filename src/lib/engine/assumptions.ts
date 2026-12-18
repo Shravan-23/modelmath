@@ -45,3 +45,25 @@ export const METERLINE_DISCOUNT = 0.2;
 
 export const HIGH_SAVINGS_USD = 1000;
 export const LOW_SAVINGS_USD = 50;
+
+/** A router never gets everything: cap the share any scenario may send to the smaller model. */
+export const MAX_ROUTE_SHARE = 0.8;
+
+/**
+ * The two inputs to the savings that are guesses about the future rather than prices:
+ * how often a new prompt cache is hit, and how much traffic a router can hand down.
+ * "expected" is what every headline number uses. The other two are stated what-ifs,
+ * not statistical confidence bounds.
+ */
+export interface EngineParams {
+  /** Share of requests that find a warm cache once traffic is steady. */
+  cacheHitRate: number;
+  /** Multiplier on ROUTE_SHARE for every task. */
+  routeShareScale: number;
+}
+
+export const SCENARIO_PARAMS = {
+  conservative: { cacheHitRate: 0.6, routeShareScale: 0.5 },
+  expected: { cacheHitRate: CACHE_HIT_RATE, routeShareScale: 1 },
+  optimistic: { cacheHitRate: 0.95, routeShareScale: 1.25 },
+} as const satisfies Record<string, EngineParams>;
