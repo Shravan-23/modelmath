@@ -55,18 +55,47 @@ Return only JSON that matches the schema.
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["label", "model_id", "requests_per_month", "input_tokens", "output_tokens", "task", "quality", "cached_prefix_pct", "batchable_pct", "inferred"],
+        "required": [
+          "label",
+          "model_id",
+          "requests_per_month",
+          "input_tokens",
+          "output_tokens",
+          "task",
+          "quality",
+          "cached_prefix_pct",
+          "batchable_pct",
+          "inferred"
+        ],
         "properties": {
           "label": { "type": "string" },
           "model_id": { "type": "string", "enum": ["...18 catalog ids..."] },
           "requests_per_month": { "type": "number" },
           "input_tokens": { "type": "number" },
           "output_tokens": { "type": "number" },
-          "task": { "type": "string", "enum": ["chat", "classification", "summarisation", "code", "rag", "agentic"] },
+          "task": {
+            "type": "string",
+            "enum": ["chat", "classification", "summarisation", "code", "rag", "agentic"]
+          },
           "quality": { "type": "string", "enum": ["frontier", "good_enough", "cheapest"] },
           "cached_prefix_pct": { "type": "number" },
           "batchable_pct": { "type": "number" },
-          "inferred": { "type": "array", "items": { "type": "string", "enum": ["modelId", "requestsPerMonth", "inputTokens", "outputTokens", "task", "quality", "cachedPrefixPct", "batchablePct"] } }
+          "inferred": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "modelId",
+                "requestsPerMonth",
+                "inputTokens",
+                "outputTokens",
+                "task",
+                "quality",
+                "cachedPrefixPct",
+                "batchablePct"
+              ]
+            }
+          }
         }
       }
     },

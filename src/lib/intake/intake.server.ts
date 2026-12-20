@@ -1,15 +1,15 @@
-import { GatewayError, streamResponse } from "@lovable.dev/ai-gateway";
 import { allow, clientKey, reserveLlmBudget, settleLlmBudget } from "../guard.server";
 import type { WorkloadLine } from "../workload";
 import { buildIntakePrompt } from "./prompt";
 import { INTAKE_JSON_SCHEMA, parseIntakeOutput } from "./schema";
 
-const INTAKE_MODEL = "openai/gpt-6-astra";
-/** Published list price of the intake model, $ per 1M tokens, used for the spend cap. */
-const PRICE_IN = 10;
-const PRICE_OUT = 50;
-const MAX_OUTPUT_TOKENS = 2000;
-/** Prompt (~1,100 tokens) + longest allowed description (~500) with headroom. */
+const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+const DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
+/** Published list price ($ per 1M tokens) for gpt-4o-mini / gemini-2.5-flash, used for the daily spend cap. */
+const PRICE_IN = 0.15;
+const PRICE_OUT = 0.6;
+const MAX_OUTPUT_TOKENS = 1500;
+/** System prompt (~1,100 tokens) + longest allowed description (~500 tokens) with headroom. */
 const WORST_CASE_INPUT_TOKENS = 2500;
 const WORST_CASE_USD =
   (WORST_CASE_INPUT_TOKENS * PRICE_IN + MAX_OUTPUT_TOKENS * PRICE_OUT) / 1_000_000;
@@ -35,8 +35,36 @@ const fail = (reason: IntakeFailure): IntakeResult => ({
   message: MESSAGES[reason],
 });
 
+interface ChatCompletionResponse {
+  choices?: Array<{ message?: { content?: string | null } }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
+}
+
+function resolveProvider(): { url: string; apiKey: string; model: string } | null {
+  const geminiKey = process.env["GEMINI_API_KEY"]?.trim();
+  if (geminiKey) {
+    return {
+      url: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+      apiKey: geminiKey,
+      model: process.env["GEMINI_MODEL"] || DEFAULT_GEMINI_MODEL,
+    };
+  }
+  const openaiKey = process.env["OPENAI_API_KEY"]?.trim();
+  if (openaiKey) {
+    return {
+      url: "https://api.openai.com/v1/chat/completions",
+      apiKey: openaiKey,
+      model: process.env["OPENAI_MODEL"] || DEFAULT_OPENAI_MODEL,
+    };
+  }
+  return null;
+}
+
 export async function runIntake(text: string): Promise<IntakeResult> {
   if (process.env["AI_INTAKE_DISABLED"] === "true") return fail("disabled");
+
+  const provider = resolveProvider();
+  if (!provider) return fail("disabled");
 
   const key = await clientKey();
   if (!(await allow("intakeMinute", key)) || !(await allow("intakeDay", key))) {
@@ -47,35 +75,51 @@ export async function runIntake(text: string): Promise<IntakeResult> {
   let raw = "";
   let actualUsd = WORST_CASE_USD;
   try {
-    const stream = await streamResponse({
-      model: INTAKE_MODEL,
-      instructions: buildIntakePrompt(),
-      input: [{ role: "user", content: `<description>\n${text}\n</description>` }],
-      max_output_tokens: MAX_OUTPUT_TOKENS,
-      reasoning: { effort: "low" },
-      text: {
-        format: {
-          type: "json_schema",
-          name: "workload",
-          strict: true,
-          schema: INTAKE_JSON_SCHEMA,
-        },
+    const response = await fetch(provider.url, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${provider.apiKey}`,
+        "Content-Type": "application/json",
       },
+      body: JSON.stringify({
+        model: provider.model,
+        messages: [
+          { role: "system", content: buildIntakePrompt() },
+          { role: "user", content: `<description>\n${text}\n</description>` },
+        ],
+        max_tokens: MAX_OUTPUT_TOKENS,
+        temperature: 0,
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: "workload",
+            strict: true,
+            schema: INTAKE_JSON_SCHEMA,
+          },
+        },
+      }),
+      signal: AbortSignal.timeout(15_000),
     });
-    for await (const event of stream) {
-      if (event.type === "response.output_text.delta") {
-        raw += event.delta;
-      } else if (event.type === "response.completed") {
-        const usage = event.response.usage;
-        if (usage) {
-          actualUsd = (usage.input_tokens * PRICE_IN + usage.output_tokens * PRICE_OUT) / 1_000_000;
-        }
-      }
+
+    if (!response.ok) {
+      console.error("intake call failed", response.status);
+      return fail("failed");
+    }
+
+    const data = (await response.json()) as ChatCompletionResponse;
+    raw = data.choices?.[0]?.message?.content ?? "";
+    if (
+      typeof data.usage?.prompt_tokens === "number" &&
+      typeof data.usage?.completion_tokens === "number"
+    ) {
+      actualUsd =
+        (data.usage.prompt_tokens * PRICE_IN + data.usage.completion_tokens * PRICE_OUT) /
+        1_000_000;
     }
   } catch (error) {
     // Outcome unknown: the call may have been billed, so the reservation stays.
-    const code = error instanceof GatewayError ? error.code : "non_gateway";
-    console.error("intake call failed", code);
+    const name = error instanceof Error ? error.name : "unknown_error";
+    console.error("intake call failed", name);
     return fail("failed");
   }
 

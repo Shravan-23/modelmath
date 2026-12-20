@@ -1,8 +1,9 @@
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowRight, Loader2, Plus, Sparkles } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { ArrowRight, Loader2, Plus, Sparkles, Upload } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { parseUsageCsv } from "@/lib/csv-import";
 import { parseWorkloadText } from "@/lib/intake.functions";
 import { createReportFn } from "@/lib/reports.functions";
 import { SAMPLES } from "@/lib/samples";
@@ -25,6 +26,7 @@ function freshId(): string {
 
 export function Calculator() {
   const uid = useId();
+  const csvInputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const [text, setText] = useState("");
   const [lines, setLines] = useState<WorkloadLine[]>([newLine("l-first")]);
@@ -195,9 +197,42 @@ export function Calculator() {
           </h3>
         </div>
         <div className="rounded-xl border border-dashed p-3 sm:p-4">
-          <p className="text-sm text-muted-foreground">
-            No numbers to hand? Load a sample workload (made-up figures) and edit from there.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-muted-foreground">
+              No numbers to hand? Load a sample workload (made-up figures) or import a console CSV.
+            </p>
+            <div>
+              <input
+                ref={csvInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                className="sr-only"
+                aria-label="Import OpenAI or Anthropic usage CSV"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!file) return;
+                  const content = await file.text();
+                  const parsed = parseUsageCsv(content);
+                  if (parsed.ok) {
+                    setLines(parsed.lines.map((l) => ({ ...l, id: freshId() })));
+                    setFormError(null);
+                    setNotice({ tone: "info", text: parsed.summary });
+                  } else {
+                    setNotice({ tone: "warn", text: parsed.message });
+                  }
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => csvInputRef.current?.click()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:border-primary"
+              >
+                <Upload className="size-3.5 text-primary" aria-hidden="true" />
+                Import usage CSV
+              </button>
+            </div>
+          </div>
           <div className="mt-3 grid gap-2 sm:grid-cols-3">
             {SAMPLES.map((sample) => (
               <button

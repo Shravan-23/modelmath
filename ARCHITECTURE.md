@@ -7,7 +7,7 @@ flowchart TD
   V[Visitor browser] -->|plain-English text| PF[parseWorkloadText server fn]
   PF --> G1{rate limit + daily budget}
   G1 -->|blocked| FB[fallback message, manual form]
-  G1 -->|ok| LLM[LLM via AI gateway, strict JSON schema]
+  G1 -->|ok| LLM[OpenAI API, strict JSON schema]
   LLM --> VAL[zod validation of model output]
   VAL -->|invalid| FB
   VAL -->|lines + inferred flags| FORM[Review form, persisted in localStorage]
@@ -35,13 +35,13 @@ flowchart TD
 
 - **React + TanStack Start (TypeScript):** SSR is needed for link previews (crawlers do not run JavaScript), and type-safe server functions let the browser call the engine and database without a hand-written API layer. React because the form is highly interactive.
 - **Tailwind v4 with semantic tokens:** one file defines the palette; components never hard-code colours.
-- **Postgres (Lovable Cloud):** reports are small JSON documents and the counters need atomic increments, which SQL does well.
+- **Neon Postgres (`@neondatabase/serverless`):** reports are small JSON documents and the counters need atomic increments, which SQL does well. Neon scales to zero when idle and wakes automatically over HTTP, with all queries running server-side.
 - **No chart library:** the waterfall is CSS. It keeps the report page small for Lighthouse and makes every value real text for screen readers.
 
 ## Keeping LLM cost and latency bounded
 
 - Input is capped at 1,500 characters and output at 2,000 tokens, with low reasoning effort.
-- Worst-case cost per call ($0.125 at list price) is reserved in `llm_budget` before the call, and settled to actual usage afterwards. If the call's outcome is unknown, the reservation stays.
+- Worst-case cost per call (~$0.0013 at `gpt-4o-mini` list price) is reserved in `llm_budget` before the call, and settled to actual usage afterwards. If the call's outcome is unknown, the reservation stays.
 - The cap is $4 per UTC day, under the $5 limit. When it is hit, the endpoint returns a "budget" result and the UI says AI intake is unavailable and points to the form.
 - Per-IP limits: 4 calls a minute and 20 a day. Counters fail closed.
 - The form is usable the whole time; intake is never on the critical path.
@@ -57,4 +57,4 @@ flowchart TD
 
 ## Email
 
-Lead capture stores to the database. The transactional email with the report link is not wired: it needs a verified sending domain. The send belongs in `saveLead` after a successful insert, keyed on report id for idempotency.
+Lead capture stores to the database and triggers a transactional email via standard SMTP (`src/lib/email.server.ts` using `nodemailer`) with a direct link to `/r/:id`. It defaults to Gmail SMTP and works with any SMTP provider (SES, Postmark, Resend SMTP) via env vars. If `SMTP_USER` / `SMTP_PASS` are unset in local development, the send is skipped without blocking lead capture.

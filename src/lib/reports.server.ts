@@ -1,5 +1,6 @@
 import { getRequest, getRequestHeader } from "@tanstack/react-start/server";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { getSql } from "@/lib/db/client.server";
+import { sendReportEmail } from "./email.server";
 import { analyseWorkload, type ReportResult } from "./engine/engine";
 import { allow, clientKey } from "./guard.server";
 import { workloadSchema, type Workload } from "./workload";
@@ -20,14 +21,19 @@ export async function createReport(workload: Workload): Promise<CreateReportResu
   const result = analyseWorkload(workload);
   const id = newReportId();
   // Labels are free text typed by the visitor; nothing else in a workload is personal.
-  const { error } = await supabaseAdmin.from("reports").insert({
-    id,
-    workload: JSON.parse(JSON.stringify(workload)),
-    result: JSON.parse(JSON.stringify(result)),
-    monthly_savings: result.totals.monthlySavings,
-  });
-  if (error) {
-    console.error("report insert failed", error.message);
+  try {
+    const sql = getSql();
+    await sql`
+      INSERT INTO public.reports (id, workload, result, monthly_savings)
+      VALUES (
+        ${id},
+        ${JSON.stringify(workload)}::jsonb,
+        ${JSON.stringify(result)}::jsonb,
+        ${result.totals.monthlySavings}
+      )
+    `;
+  } catch (error) {
+    console.error("report insert failed", error instanceof Error ? error.message : "unknown");
     return { ok: false, message: "We couldn't save your report. Please try again." };
   }
   return { ok: true, id };
@@ -56,18 +62,29 @@ export async function loadReportResult(
   id: string,
 ): Promise<{ result: ReportResult; workload: Workload | null; createdAt: string } | null> {
   if (!/^[a-z0-9]{6,20}$/.test(id)) return null;
-  const { data, error } = await supabaseAdmin
-    .from("reports")
-    .select("result, workload, created_at")
-    .eq("id", id)
-    .maybeSingle();
-  if (error) throw new Error("Report lookup failed");
-  if (!data) return null;
-  const workload = workloadSchema.safeParse(data.workload);
+  let row: Record<string, unknown> | undefined;
+  try {
+    const sql = getSql();
+    const rows = await sql`
+      SELECT result, workload, created_at
+      FROM public.reports
+      WHERE id = ${id}
+      LIMIT 1
+    `;
+    row = rows[0];
+  } catch (error) {
+    console.error("report lookup failed", error instanceof Error ? error.message : "unknown");
+    throw new Error("Report lookup failed");
+  }
+  if (!row) return null;
+  const workload = workloadSchema.safeParse(row["workload"]);
+  const rawCreatedAt = row["created_at"];
+  const createdAt =
+    rawCreatedAt instanceof Date ? rawCreatedAt.toISOString() : String(rawCreatedAt ?? "");
   return {
-    result: data.result as unknown as ReportResult,
+    result: row["result"] as unknown as ReportResult,
     workload: workload.success ? workload.data : null,
-    createdAt: data.created_at,
+    createdAt,
   };
 }
 
@@ -99,26 +116,44 @@ export async function saveLead(input: LeadInput): Promise<LeadResult> {
   if (!(await allow("lead", await clientKey()))) {
     return { ok: false, message: "Too many submissions from this network. Try again in an hour." };
   }
-  const { error } = await supabaseAdmin.from("leads").upsert(
-    {
-      report_id: input.reportId,
-      kind: input.kind,
-      email: input.email.toLowerCase(),
-      company: input.company || null,
-      role: input.role || null,
-      spend_band: input.spendBand || null,
-    },
-    { onConflict: "report_id,email,kind" },
-  );
-  if (error) {
-    console.error("lead insert failed", error.code);
+  const email = input.email.toLowerCase();
+  try {
+    const sql = getSql();
+    await sql`
+      INSERT INTO public.leads (report_id, kind, email, company, role, spend_band)
+      VALUES (
+        ${input.reportId},
+        ${input.kind},
+        ${email},
+        ${input.company || null},
+        ${input.role || null},
+        ${input.spendBand || null}
+      )
+      ON CONFLICT (report_id, email, kind) DO UPDATE SET
+        company = COALESCE(EXCLUDED.company, public.leads.company),
+        role = COALESCE(EXCLUDED.role, public.leads.role),
+        spend_band = COALESCE(EXCLUDED.spend_band, public.leads.spend_band)
+    `;
+  } catch (error) {
+    const pgCode =
+      typeof error === "object" && error !== null && "code" in error
+        ? (error as { code?: unknown }).code
+        : undefined;
+    console.error("lead insert failed", pgCode ?? "unknown");
     return {
       ok: false,
       message:
-        error.code === "23503"
+        pgCode === "23503"
           ? "That report no longer exists."
           : "We couldn't save that. Please try again.",
     };
   }
+  const reportUrl = `${requestOrigin()}/r/${input.reportId}`;
+  await sendReportEmail({
+    to: email,
+    reportUrl,
+    reportId: input.reportId,
+    kind: input.kind,
+  });
   return { ok: true };
 }

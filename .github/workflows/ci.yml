@@ -10,13 +10,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
         with:
-          bun-version: latest
-      - run: bun install --frozen-lockfile
+          node-version: 22
+          cache: npm
+      - run: npm ci
       - name: Lint
-        run: bun run lint
+        run: npm run lint
       - name: Type-check
-        run: bun run typecheck
+        run: npm run typecheck
       - name: Tests
-        run: bun run test
+        run: npm run test
+      - name: Build
+        run: npm run build

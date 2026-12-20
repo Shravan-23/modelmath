@@ -1,4 +1,4 @@
-create table public.reports (
+create table if not exists public.reports (
   id text primary key,
   workload jsonb not null,
   result jsonb not null,
@@ -6,7 +6,7 @@ create table public.reports (
   created_at timestamptz not null default now()
 );
 
-create table public.leads (
+create table if not exists public.leads (
   id uuid primary key default gen_random_uuid(),
   report_id text not null references public.reports(id) on delete cascade,
   kind text not null default 'report',
@@ -17,29 +17,21 @@ create table public.leads (
   created_at timestamptz not null default now(),
   unique (report_id, email, kind)
 );
-create index leads_report_id_idx on public.leads (report_id);
+create index if not exists leads_report_id_idx on public.leads (report_id);
 
-create table public.rate_limits (
+create table if not exists public.rate_limits (
   key text not null,
   window_start timestamptz not null,
   count integer not null default 0,
   primary key (key, window_start)
 );
 
-create table public.llm_budget (
+create table if not exists public.llm_budget (
   day date primary key,
   spent_usd numeric not null default 0
 );
 
-alter table public.reports enable row level security;
-alter table public.leads enable row level security;
-alter table public.rate_limits enable row level security;
-alter table public.llm_budget enable row level security;
-
-revoke all on public.reports, public.leads, public.rate_limits, public.llm_budget from anon, authenticated;
-grant all on public.reports, public.leads, public.rate_limits, public.llm_budget to service_role;
-
-create function public.consume_rate_limit(p_key text, p_limit integer, p_window_seconds integer)
+create or replace function public.consume_rate_limit(p_key text, p_limit integer, p_window_seconds integer)
 returns boolean
 language plpgsql
 set search_path = public
@@ -59,7 +51,7 @@ begin
 end;
 $$;
 
-create function public.reserve_llm_budget(p_amount numeric, p_cap numeric)
+create or replace function public.reserve_llm_budget(p_amount numeric, p_cap numeric)
 returns boolean
 language plpgsql
 set search_path = public
@@ -74,7 +66,7 @@ begin
 end;
 $$;
 
-create function public.settle_llm_budget(p_delta numeric)
+create or replace function public.settle_llm_budget(p_delta numeric)
 returns void
 language plpgsql
 set search_path = public
@@ -84,10 +76,3 @@ begin
   where day = (now() at time zone 'utc')::date;
 end;
 $$;
-
-revoke execute on function public.consume_rate_limit(text, integer, integer) from public, anon, authenticated;
-revoke execute on function public.reserve_llm_budget(numeric, numeric) from public, anon, authenticated;
-revoke execute on function public.settle_llm_budget(numeric) from public, anon, authenticated;
-grant execute on function public.consume_rate_limit(text, integer, integer) to service_role;
-grant execute on function public.reserve_llm_budget(numeric, numeric) to service_role;
-grant execute on function public.settle_llm_budget(numeric) to service_role;
