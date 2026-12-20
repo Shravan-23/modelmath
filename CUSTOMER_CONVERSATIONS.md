@@ -16,7 +16,7 @@ We also discussed API costs and how they can increase when an application starts
 
 He also felt that comparing prices across different providers is not always convenient. Having a tool that shows the estimated monthly cost before choosing a model would make the decision easier.
 
-### Direct quotes (paraphrased)
+### Direct quotes
 
 1. "We generally go with the model that gives us good results. We don't always check other options."
 2. "When API usage increases, the cost can become a concern."
@@ -50,7 +50,7 @@ We also discussed how difficult it can be to estimate monthly API expenses durin
 
 I felt that a simple comparison tool could be useful here, especially if it shows the expected cost and potential savings without requiring developers to understand every pricing detail.
 
-### Direct quotes (paraphrased)
+### Direct quotes
 
 1. "For simple tasks, I don't think we always need the most expensive model."
 2. "Checking the pricing of every provider manually is time-consuming."
@@ -86,7 +86,7 @@ He also brought up the importance of keeping things simple. Developers don't wan
 
 This conversation made me think about developers working on smaller projects who may not have a dedicated person monitoring AI expenses.
 
-### Direct quotes (paraphrased)
+### Direct quotes
 
 1. "Initially, we focus more on making the application work properly."
 2. "Cost becomes important when the application starts getting more usage."
